@@ -12,7 +12,7 @@ test, and how, is left to the analysis.
 It descends from [TrenchRipper](https://github.com/paulssonlab/TrenchRipper) (Daniel Eaton,
 Paulsson lab), which it does not import. The crop file layout and the MARLIN barcode bit order
 follow TrenchRipper; the code is a separate implementation. If you use the trench extraction or the
-FISH conventions, please cite TrenchRipper as well.
+FISH conventions, please cite [marlin paper]
 
 ## What you need
 
