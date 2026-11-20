@@ -1,0 +1,40 @@
+# One file per experiment. Only `movie` and `output_dir` are required.
+# Relative paths are read relative to this file.
+
+movie: /path/to/Experiment.nd2
+output_dir: /path/to/output
+
+# Channel that is segmented and measured (a fluorescent cytoplasmic marker).
+channel: mCherry
+
+# Fields of view to process: all | first:N | 0,1,2
+fovs: all
+
+timing:
+  frame_interval_min: 10
+  # First frame of a second window, for example the frame at which a treatment starts.
+  # With it, every summary is written twice (pre_*, post_*). Without it there is one window (all_*).
+  # split_frame: 24
+
+# Trench geometry in pixels. These match 13 px wide trenches on a 15 px pitch.
+extract:
+  trench-len-y: 180
+  trench-width-x: 13
+  chip-period: 15
+
+# ---- optional: FISH barcode decoding ---------------------------------------
+# Folder of fov=<n>_config=<channel>_t=<round>.hdf5 images, one per field, channel and round.
+# fish_dir: /path/to/FISH
+#
+# fish:
+#   channels: [GFP, Cy5, Cy7]     # in codebook order
+#   n_rounds: 10
+#   frame_height: 2304
+#   frame_width: 4096
+#
+# codebook:
+#   path: /path/to/codebook.tsv   # needs a barcode column and a label column
+#   barcode_column: barcode
+#   label_column: variant
+#   keep_columns: []              # other codebook columns to carry into the tables
+#   bit_order: marlin             # marlin | imaging | explicit permutation

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trenchtable"
+version = "0.1.0"
+description = "Mother machine movies to per trench measurement tables, with optional FISH barcode decoding"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = [
+    "numpy", "scipy", "pandas", "pyarrow", "h5py", "pyyaml", "matplotlib",
+    "scikit-image", "scikit-learn", "numba", "nd2reader",
+    "cellpose>=3.1,<4", "torch", "opencv-python-headless", "fastremap", "fill-voids",
+]
+
+[project.scripts]
+trenchtable = "trenchtable.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
