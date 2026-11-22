@@ -12,8 +12,8 @@ test, and how, is left to the analysis.
 It is run one stage at a time, from a notebook or from a terminal, and every stage comes with
 checks to look at before moving on.
 
-It descends from [TrenchRipper](https://github.com/paulssonlab/TrenchRipper) (Daniel Eaton,
-Paulsson lab), which it does not import. The crop file layout and the MARLIN barcode bit order
+It descends from [TrenchRipper](https://github.com/paulssonlab/TrenchRipper), which it does not
+import. The crop file layout and the MARLIN barcode bit order
 follow TrenchRipper; the code is a separate implementation. If you use the trench extraction or the
 FISH conventions, please cite the MARLIN paper, where TrenchRipper is described: Eaton et al.,
 "Essentialome-wide multigenerational imaging reveals mechanistic origins of cell growth laws",
