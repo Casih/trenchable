@@ -4,7 +4,7 @@ Only `movie` and `output_dir` are required. Everything else has the default belo
 setting the pipeline was developed with (13 px wide trenches on a 15 px pitch, 10 min frames,
 Cellpose 3.1 bact_fluor_cp3, three colour ten round FISH). A stage section (`extract`, `segment`,
 `mask_qc`, `features`) is passed to that stage's script as command line options, so any option the
-script accepts can be set there: `python -m trenchtable.<script> --help` lists them.
+script accepts can be set there: `python -m trenchable.<script> --help` lists them.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ DEFAULTS = {
     "fish_dir": None,                   # folder of fov=<n>_config=<channel>_t=<round>.hdf5; omit to skip decoding
     "output_dir": None,
     "channel": "mCherry",               # channel that is segmented and measured
+    "extra_channels": [],               # further movie channels, measured inside the same masks
     "fovs": "all",                      # all | first:N | 0,1,2
     "workers": None,                    # default: CPUs available to the process
     "timing": {
@@ -47,6 +48,7 @@ DEFAULTS = {
         "half_y": 95, "half_x": 5, "quantile": 1.0,
         "frame_height": 2304, "frame_width": 4096,
         "flatfield_grid": 3,            # blocks per side of the FISH illumination correction; 0 disables
+        "flatfield_min_per_block": 2000,  # fewer trenches per block than this: no flat field (small runs)
         "block_grid": 2,                # blocks per side for the bit calling reference population
         "min_per_block": 120,
     },

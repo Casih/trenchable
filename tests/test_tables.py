@@ -2,7 +2,7 @@ import h5py
 import numpy as np
 import pandas as pd
 
-from trenchtable import tables as T
+from trenchable import tables as T
 
 NAMES = ["axis_major_length", "area", "mean_intensity", "convexity"]
 

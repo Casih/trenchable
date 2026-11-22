@@ -1,11 +1,14 @@
 # One file per experiment. Only `movie` and `output_dir` are required.
 # Relative paths are read relative to this file.
 
-movie: /path/to/Experiment.nd2
+movie: /path/to/Experiment.nd2          # .nd2, or an HDF5 movie (README, "Input formats")
 output_dir: /path/to/output
 
 # Channel that is segmented and measured (a fluorescent cytoplasmic marker).
 channel: mCherry
+
+# Further channels of the same movie, measured inside the cell outlines of `channel`.
+# extra_channels: [GFP]
 
 # Fields of view to process: all | first:N | 0,1,2
 fovs: all
@@ -31,6 +34,7 @@ extract:
 #   n_rounds: 10
 #   frame_height: 2304
 #   frame_width: 4096
+#   flatfield_min_per_block: 2000  # the FISH flat field is skipped on runs smaller than this per block
 #
 # codebook:
 #   path: /path/to/codebook.tsv   # needs a barcode column and a label column

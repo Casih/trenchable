@@ -72,11 +72,23 @@ def _code() -> str:
 CODE = _code()
 
 
-def _current(out_h5: str, out_pq: str) -> bool:
+EXTRA_STATS = ("mean_intensity", "max_intensity", "std_intensity")   # per cell, per extra channel
+
+
+def feature_names(extra_channels=()) -> list:
+    """The feature axis: the 38 of the measured channel, then three per extra channel."""
+    return list(FEATURE_NAMES) + [f"{ch}_{s}" for ch in extra_channels for s in EXTRA_STATS]
+
+
+def _current(out_h5: str, out_pq: str, names=None) -> bool:
     if not (os.path.exists(out_h5) and os.path.exists(out_pq)):
         return False
     try:
         with h5py.File(out_h5, "r") as fh:
+            if names is not None:       # a file written for another set of channels is not current
+                have = [n.decode() if isinstance(n, bytes) else str(n) for n in fh["X"].attrs["features"]]
+                if have != list(names):
+                    return False
             return str(fh.attrs.get("code", "")) == CODE
     except OSError:
         return False
@@ -136,10 +148,13 @@ def _subtract_local_background(intensity: np.ndarray, labelled: np.ndarray) -> n
 
 
 def frame_features(labelled: np.ndarray, intensity: np.ndarray,
-                   max_positions: int, gain: float = 1.0) -> tuple[np.ndarray, int]:
-    """One frame, closed end at low y: (max_positions, N_FEATURES) float32 with the cells ranked from
-    the closed end (NaN in empty positions), and the number of cells."""
-    out = np.full((max_positions, N_FEATURES), np.nan, dtype=np.float32)
+                   max_positions: int, gain: float = 1.0, extra=None) -> tuple[np.ndarray, int]:
+    """One frame, closed end at low y: (max_positions, n features) float32 with the cells ranked from
+    the closed end (NaN in empty positions), and the number of cells. `extra` is {channel: image} of
+    further channels, measured inside the same masks."""
+    extra = extra or {}
+    names = feature_names(extra)
+    out = np.full((max_positions, len(names)), np.nan, dtype=np.float32)
     if labelled.max() == 0:
         return out, 0
     # v3 fix, priority 2.4. Reporter features were measured on raw camera counts with no background
@@ -159,35 +174,47 @@ def frame_features(labelled: np.ndarray, intensity: np.ndarray,
     # their trench level collapse.
     if gain != 1.0 and np.isfinite(gain) and gain > 0:
         intensity = intensity.astype(np.float32) / gain
+    # Extra channels get the same background subtraction. The gain map is fitted for the measured
+    # channel only, so it is not applied to them.
+    extra_bg = {ch: _subtract_local_background(img, labelled).astype(np.float32) for ch, img in extra.items()}
     cells = []
     for r in regionprops(labelled.astype(np.int32),
                          intensity_image=intensity.astype(np.float32)):
         if r.area < MIN_AREA:
             continue
-        cells.append(extract_cell_features(r))
+        c = extract_cell_features(r)
+        for ch, img in extra_bg.items():        # read in the same loop, so the values stay with the cell
+            v = img[r.slice][r.image]
+            c[f"{ch}_mean_intensity"] = float(v.mean())
+            c[f"{ch}_max_intensity"] = float(v.max())
+            c[f"{ch}_std_intensity"] = float(v.std())
+        cells.append(c)
     slots = assign_positions(cells, "low", max_positions)
     for p, c in enumerate(slots):
         if c is None:
             continue
-        for fi, fname in enumerate(FEATURE_NAMES):
+        for fi, fname in enumerate(names):
             out[p, fi] = c[fname]
     return out, len(cells)
 
 
 def features_from_trench(traj: np.ndarray, masks: np.ndarray,
                          closed_end: str, max_positions: int,
-                         gain: float = 1.0) -> tuple[np.ndarray, dict]:
+                         gain: float = 1.0, extra=None) -> tuple[np.ndarray, dict]:
     """traj (T, H, W) uint16 + masks (T, H, W) uint16 as stored, and the trench's closed end ->
        X (max_positions, T, N_FEATURES) float32, quality dict. An undecided closed end ('')
        gives an all-NaN X."""
     T = traj.shape[0]
-    X = np.full((max_positions, T, N_FEATURES), np.nan, dtype=np.float32)
+    extra = extra or {}
+    X = np.full((max_positions, T, len(feature_names(extra))), np.nan, dtype=np.float32)
     n_cells = np.zeros(T, dtype=np.int32)
     if closed_end in ("low", "high"):
         traj = O.closed_low(traj, closed_end)
         masks = O.closed_low(masks, closed_end)
+        extra = {ch: O.closed_low(a, closed_end) for ch, a in extra.items()}
         for t in range(T):
-            X[:, t], n_cells[t] = frame_features(masks[t], traj[t], max_positions, gain)
+            X[:, t], n_cells[t] = frame_features(masks[t], traj[t], max_positions, gain,
+                                                 {ch: a[t] for ch, a in extra.items()})
     occupancy = 1.0 - np.isnan(X[:, :, 0]).sum(axis=1) / T
     quality = dict(
         closed_end=closed_end,
@@ -217,7 +244,9 @@ def process_fov(payload):
 
     out_h5 = os.path.join(out_dir, f"features_{file_idx}.h5")
     out_pq = os.path.join(out_dir, f"trenches_{file_idx}.parquet")
-    if not cfg["force"] and _current(out_h5, out_pq):
+    extra_channels = list(cfg.get("extra_channels") or [])
+    names = feature_names(extra_channels)
+    if not cfg["force"] and _current(out_h5, out_pq, names):
         return dict(file_idx=file_idx, status="skipped_exists",
                     out_h5=out_h5, n_trenches=None)
 
@@ -230,8 +259,11 @@ def process_fov(payload):
         # don't load all masks at once — stream per trench
         with h5py.File(kymo_path, "r") as kh:
             dset = kh[channel]
+            missing = [ch for ch in extra_channels if ch not in kh]
+            if missing:
+                raise KeyError(f"{kymo_path} has no crops of {missing}; run extract again with these extra channels")
             n = len(trench_indices)
-            X_all = np.full((n, max_positions, Tn, N_FEATURES),
+            X_all = np.full((n, max_positions, Tn, len(names)),
                             np.nan, dtype=np.float32)
             qs = []
             for i, (fti, flip, me) in enumerate(
@@ -240,9 +272,13 @@ def process_fov(payload):
                 if flip:
                     traj = traj[:, ::-1, ::-1].copy()
                 masks = mh["masks"][i]
+                ext = {}
+                for ch in extra_channels:
+                    a = kh[ch][int(fti), :Tn].astype(np.uint16)
+                    ext[ch] = a[:, ::-1, ::-1].copy() if flip else a
                 px, py = pos.get(int(fti), (np.nan, np.nan))
                 g = pheno_gain_at(ff, px, py)
-                X, q = features_from_trench(traj, masks, me, max_positions, g)
+                X, q = features_from_trench(traj, masks, me, max_positions, g, ext)
                 X_all[i] = X
                 qs.append(q)
 
@@ -269,7 +305,8 @@ def process_fov(payload):
         fh.attrs["pheno_flatfield"] = cfg.get("pheno_gain_path") or "none"
         ds = fh.create_dataset("X", data=X_all,
                                compression="gzip", compression_opts=4)
-        ds.attrs["features"] = np.array(FEATURE_NAMES, dtype="S32")
+        ds.attrs["features"] = np.array(names, dtype=f"S{max(32, max(map(len, names)))}")
+        fh.attrs["extra_channels"] = ",".join(extra_channels)
         ds.attrs["dims"] = "(n_trenches, max_positions, T, n_features)"
         fh.create_dataset("trench_idx", data=trench_indices)
         fh.create_dataset("flip", data=flips)
@@ -294,6 +331,8 @@ def main():
     ap.add_argument("--masks-dir", required=True)
     ap.add_argument("--kymograph-dir", required=True)
     ap.add_argument("--channel", default="mCherry")
+    ap.add_argument("--extra-channels", default="",
+                    help="comma separated further channels in the kymograph files, measured inside the same masks")
     ap.add_argument("--pheno-gain", default=None, dest="pheno_gain",
                     help="v3: .npy of the per-chip phenotyping flat field (6 coefficients + the "
                          "centring constant). Omitted means no correction, and the h5 records "
@@ -351,6 +390,7 @@ def main():
             continue
         payloads.append(dict(
             cfg=dict(out_dir=args.out_dir, channel=args.channel,
+                     extra_channels=[c for c in args.extra_channels.split(",") if c],
                      max_positions=args.max_positions, force=args.force,
                      pheno_gain_path=args.pheno_gain),
             file_idx=file_idx, masks_path=mp, kymo_path=kp,

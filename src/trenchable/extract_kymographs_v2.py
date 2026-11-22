@@ -60,7 +60,6 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import h5py
 import numpy as np
 import pandas as pd
-from nd2reader import ND2Reader
 from scipy import ndimage as ndi
 
 warnings.filterwarnings("ignore")
@@ -570,26 +569,7 @@ def write_lane_record(cfg: dict, fov: int, stack: np.ndarray | None, record: dic
 
 # ---------- nd2 IO ----------
 
-def load_fov_stack(nd2_path: str, fov: int, channel: str) -> np.ndarray:
-    """Load (T, H, W) uint16 for one FOV+channel."""
-    with ND2Reader(nd2_path) as f:
-        f.default_coords["v"] = fov
-        f.bundle_axes = "yx"
-        f.iter_axes = "t"
-        chans = f.metadata["channels"]
-        # Single-channel nd2s (e.g. the 50/100% experiments, mCherry only, no BF)
-        # expose no 'c' axis; setting default_coords['c'] then raises. The frame
-        # data is already the sole channel, so only pin 'c' when multi-channel.
-        if len(chans) > 1:
-            f.default_coords["c"] = chans.index(channel)
-        elif channel not in chans:
-            raise ValueError(f"requested channel {channel!r} not in {chans}")
-        T = f.sizes["t"]
-        H, W = f.sizes["y"], f.sizes["x"]
-        out = np.empty((T, H, W), dtype=np.uint16)
-        for t in range(T):
-            out[t] = np.asarray(f[t])
-    return out
+from .movie import load_fov_stack  # reads .nd2 or the HDF5 movie format (movie.py)
 
 
 def load_fish_bf(fish_dir: str, fov: int, cycle: int = 1) -> np.ndarray | None:
@@ -820,6 +800,7 @@ def process_fov(payload: dict) -> dict:
 
         # --- Crop and assemble ---
         crops = []
+        crop_args = []
         metadata_rows = []
         global_trench_idx = 0
         for yc in good_rows:
@@ -834,6 +815,7 @@ def process_fov(payload: dict) -> dict:
                 if crop is None:
                     continue
                 crops.append(crop)
+                crop_args.append((mi["mother_y"], mi["mother_side"], xc))
                 metadata_rows.append(dict(
                     file_idx=fov, file_trench_idx=global_trench_idx,
                     fov=fov, row_yc=int(yc),
@@ -861,9 +843,18 @@ def process_fov(payload: dict) -> dict:
                         elapsed=time.time() - t0)
         out_arr = np.stack(crops, axis=0)
 
-        # If multi-channel acquisition, also crop other channels with the
-        # SAME positions (registered with the same shifts). For now, only
-        # seg_channel is emitted; multi-channel can be added later.
+        # Further channels: the same drift correction and the same windows as the segmentation
+        # channel, one stack in memory at a time. Detection never looks at them.
+        extra = {}
+        for ch in cfg.get("extra_channels") or []:
+            st = load_fov_stack(cfg["nd2_path"], fov, ch)
+            if st.shape != seg_stack.shape:
+                raise ValueError(f"channel {ch!r} has shape {st.shape}, {cfg['seg_channel']!r} has {seg_stack.shape}")
+            if shifts is not None:
+                st = apply_intra_live_shifts(st, shifts)
+            extra[ch] = np.stack([crop_trench_asymmetric(st, my, ms, xc, cfg["trench_len_y"], cfg["back_margin"],
+                                                         cfg["trench_width_x"]) for my, ms, xc in crop_args], axis=0)
+            del st
 
         # Write HDF5
         out_path = os.path.join(cfg["out_dir"],
@@ -875,7 +866,11 @@ def process_fov(payload: dict) -> dict:
                               chunks=(1, out_arr.shape[1], out_arr.shape[2],
                                       out_arr.shape[3]))
             fh.attrs["fov"] = fov
+            for ch, arr in extra.items():
+                fh.create_dataset(ch, data=arr, compression="gzip", compression_opts=4,
+                                  chunks=(1, arr.shape[1], arr.shape[2], arr.shape[3]))
             fh.attrs["seg_channel"] = cfg["seg_channel"]
+            fh.attrs["extra_channels"] = ",".join(extra)
             fh.attrs["trench_len_y"] = cfg["trench_len_y"]
             fh.attrs["back_margin"] = cfg["back_margin"]
             fh.attrs["trench_width_x"] = cfg["trench_width_x"]
@@ -907,6 +902,8 @@ def main():
     ap.add_argument("--fish-dir", default=None)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--seg-channel", default="mCherry")
+    ap.add_argument("--extra-channels", default="",
+                    help="comma separated further movie channels, cropped with the same windows")
     ap.add_argument("--fovs", default="0",
                     help="comma-sep FOV indices or 'all' or 'first:N'")
     ap.add_argument("--trench-len-y", type=int, default=150)
@@ -969,11 +966,9 @@ def main():
 
     os.makedirs(args.out_dir, exist_ok=True)
 
-    with ND2Reader(args.nd2) as f:
-        n_fov = f.sizes["v"]
-        T = f.sizes["t"]
-        H, W = f.sizes["y"], f.sizes["x"]
-        channels = f.metadata["channels"]
+    from . import movie as _movie
+    _mi = _movie.info(args.nd2)
+    n_fov, T, H, W, channels = _mi["n_fov"], _mi["T"], _mi["H"], _mi["W"], _mi["channels"]
     print(f"[v2] nd2={args.nd2}  T={T}  H={H}  W={W}  n_fov={n_fov}  "
           f"channels={channels}", flush=True)
 
@@ -992,6 +987,7 @@ def main():
         fish_dir=args.fish_dir,
         out_dir=args.out_dir,
         seg_channel=args.seg_channel,
+        extra_channels=[c for c in args.extra_channels.split(",") if c],
         trench_len_y=args.trench_len_y,
         back_margin=args.back_margin,
         trench_width_x=args.trench_width_x,

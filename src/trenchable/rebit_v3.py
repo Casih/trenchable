@@ -21,6 +21,7 @@ beside the new one as observed_barcode_v2.
 from __future__ import annotations
 import argparse, glob, json, os, sys, time
 import numpy as np, pandas as pd
+import pyarrow.parquet as pq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 from .fish_link import bits_from_signals, encode_barcode  # noqa: E402
@@ -80,6 +81,8 @@ def main():
     ap.add_argument("--out-linked", required=True, help="destination <chip>_linked directory")
     ap.add_argument("--n-rounds", type=int, default=10)
     ap.add_argument("--ff-grid", type=int, default=3, help="flat field block grid; 0 disables it")
+    ap.add_argument("--ff-min-per-block", type=int, default=2000,
+                    help="skip the flat field when the run holds fewer trenches than this per block")
     ap.add_argument("--block-grid", type=int, default=2, help="bit-calling reference block grid")
     ap.add_argument("--min-per-block", type=int, default=120)
     ap.add_argument("--limit-fov", type=int, default=None, help="for a smoke test")
@@ -101,6 +104,16 @@ def main():
           flush=True)
 
     t0 = time.time()
+    n_all = sum(pq.ParquetFile(p).metadata.num_rows for p in files)
+    if args.ff_grid > 0 and n_all < args.ff_min_per_block * args.ff_grid ** 2:
+        # a block median over few trenches follows which barcodes happen to sit there, not the
+        # illumination, and dividing by it costs decoded trenches
+        print(f"[rebit-v3] flat field skipped: {n_all:,} trenches is fewer than "
+              f"{args.ff_min_per_block:,} per block on a {args.ff_grid}x{args.ff_grid} grid", flush=True)
+        args.ff_grid = 0
+        stale = f"{args.out_linked}/flatfield_v3.json"
+        if os.path.exists(stale):
+            os.remove(stale)
     if args.ff_grid > 0:
         ff = estimate_flatfield(files, cols, args.ff_grid)
         with open(f"{args.out_linked}/flatfield_v3.json", "w") as fh:

@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Choose the trenches that go on to segmentation.
 
-A trench is usable when its crop holds one well placed column of cells: occupied (the best run of
-five frames in the first window is at least `min_occupancy` of the brightest trenches), one peak
+A trench is usable when its crop holds one well placed column of cells: occupied (in the best run
+of five frames of the first window, at least `min_occupancy` of the crop's length holds cells), one peak
 across x, not split between two crops and not drifting sideways. These are the extraction criteria
 of fish_pheno_consistency.py. With FISH, a trench must also show at least `min_fish_bits` bits above
 background, since a trench with no FISH signal cannot be decoded.

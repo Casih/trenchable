@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "trenchtable"
+name = "trenchable"
 version = "0.1.0"
 description = "Mother machine movies to per trench measurement tables, with optional FISH barcode decoding"
 readme = "README.md"
@@ -15,8 +15,11 @@ dependencies = [
     "cellpose>=3.1,<4", "torch", "opencv-python-headless", "fastremap", "fill-voids",
 ]
 
+[project.optional-dependencies]
+notebook = ["jupyterlab", "ipywidgets", "nbformat"]
+
 [project.scripts]
-trenchtable = "trenchtable.cli:main"
+trenchable = "trenchable.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

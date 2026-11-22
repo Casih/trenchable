@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from trenchtable import decode as D
+from trenchable import decode as D
 
 
 def test_marlin_order_matches_reference():

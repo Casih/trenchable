@@ -9,4 +9,4 @@
 #SBATCH --time=1-00:00:00
 set -euo pipefail
 : "${CONFIG:?}" "${NSHARDS:?}"
-trenchtable run "$CONFIG" --only segment --shard "$SLURM_ARRAY_TASK_ID" --n-shards "$NSHARDS"
+trenchable run "$CONFIG" --only segment --shard "$SLURM_ARRAY_TASK_ID" --n-shards "$NSHARDS"
